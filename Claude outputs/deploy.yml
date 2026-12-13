@@ -1,0 +1,237 @@
+name: Deploy to VPS
+
+# Midea24.md — сервис midea24 в общем стеке платформы Tesy на сервере (/opt/sites).
+# Устроено как деплой tesy-platform: образ собирается в GitHub Actions, сервер только скачивает его.
+#
+# Секреты (Settings → Secrets and variables → Actions → Secrets):
+#   TESY_PLATFORM_TOKEN — fine-grained токен GitHub: репозитории tesy-platform и midea24,
+#                         право Contents: Read-only. Нужен, чтобы скачать сабмодуль vendor/tesy-platform.
+#   VPS_HOST            — IP или домен сервера
+#   VPS_USER            — SSH-пользователь деплоя (тот же, что у tesy-platform), состоит в группе docker
+#   VPS_SSH_KEY         — его приватный ключ без пароля; публичная часть — в ~/.ssh/authorized_keys на сервере
+# Переменные (Settings → Secrets and variables → Actions → Variables):
+#   SITE_URL            — https://midea24.md, когда работают домен и сертификат: включает проверку снаружи
+#   STACK_PATH          — папка общего стека на сервере, если не /opt/sites
+#
+# КАК ЭТО РАБОТАЕТ:
+#   1. check  — зависимости платформы и сайта, Prisma-клиент, проверка типов, тесты.
+#   2. image  — Docker-образ ghcr.io/<владелец>/midea24-site:<sha> под архитектуру сервера.
+#   3. deploy — на сервере: docker pull, тег midea24-site:latest (прежний → :previous), перезапуск
+#               только сервиса midea24, проверка /api/health изнутри контейнера. Не ответил за 90 секунд —
+#               откат на :previous, задача падает красным.
+#   4. smoke  — снаружи: SITE_URL и SITE_URL/api/health отвечают 200.
+# Миграций здесь нет и не будет: схема общей базы принадлежит репозиторию tesy-platform.
+# Сервис midea24 должен быть заранее описан в /opt/sites/docker-compose.yml (MIDEA24.md, раздел 13).
+#
+# ОТКАТ ВРУЧНУЮ: Actions → Deploy to VPS → Run workflow → в поле «tag» SHA прошлого удачного коммита.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "SHA уже собранного образа для отката (пусто — текущий коммит)"
+        type: string
+        required: false
+
+concurrency:
+  group: deploy-midea24
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: midea24-site
+  SERVICE: midea24
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.TESY_PLATFORM_TOKEN || github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Зависимости платформы и Prisma-клиент
+        run: npm run setup:platform
+      - name: Зависимости сайта
+        run: npm ci --no-audit --no-fund
+      - name: Проверка типов
+        run: npm run typecheck
+      - name: Тесты
+        run: npm run test --if-present
+
+  check-secrets:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          if [ -n "$HOST" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Секрет VPS_HOST не задан — деплой пропущен (проверки выполнены)."
+          fi
+
+  server-arch:
+    # Образ должен совпадать с архитектурой сервера (x86_64 или arm64).
+    needs: check-secrets
+    if: needs.check-secrets.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      platform: ${{ steps.map.outputs.platform }}
+    steps:
+      - id: ssh
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          capture_stdout: true
+          script: uname -m
+      - id: map
+        env:
+          ARCH: ${{ steps.ssh.outputs.stdout }}
+        run: |
+          case "$(echo "$ARCH" | tr -d '[:space:]')" in
+            aarch64|arm64) p=linux/arm64 ;;
+            *)             p=linux/amd64 ;;
+          esac
+          echo "platform=$p" >> "$GITHUB_OUTPUT"
+          echo "Архитектура сервера: $ARCH → $p"
+
+  image:
+    needs: [check, server-arch]
+    # Откат на готовый тег — без сборки
+    if: ${{ !github.event.inputs.tag }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.TESY_PLATFORM_TOKEN || github.token }}
+      - run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}" >> "$GITHUB_ENV"
+      - if: needs.server-arch.outputs.platform == 'linux/arm64'
+        uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ needs.server-arch.outputs.platform }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=midea24
+          cache-to: type=gha,mode=max,scope=midea24
+
+  deploy:
+    needs: [check, check-secrets, image]
+    # image пропущен при откате на готовый тег — это не ошибка
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      needs.check-secrets.outputs.ready == 'true' &&
+      needs.check.result == 'success' &&
+      (needs.image.result == 'success' || needs.image.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          TAG: ${{ github.event.inputs.tag || github.sha }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          STACK: ${{ vars.STACK_PATH || '/opt/sites' }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+          SERVICE: ${{ env.SERVICE }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          envs: TAG,GHCR_USER,GHCR_TOKEN,OWNER,STACK,IMAGE_NAME,SERVICE
+          command_timeout: 15m
+          script: |
+            set -eu
+            REMOTE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/$IMAGE_NAME"
+            cd "$STACK"
+
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null
+            trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+            docker pull "$REMOTE:$TAG"
+
+            docker image inspect "$IMAGE_NAME:latest" >/dev/null 2>&1 && docker tag "$IMAGE_NAME:latest" "$IMAGE_NAME:previous" || true
+            docker tag "$REMOTE:$TAG" "$IMAGE_NAME:latest"
+
+            # Образ уже на сервере, поэтому сервис можно добавить в compose и после этой ошибки
+            if ! docker compose config --services | grep -qx "$SERVICE"; then
+              echo "::error::в $STACK/docker-compose.yml нет сервиса $SERVICE — добавьте его (MIDEA24.md, раздел 13, шаг 4.2) и перезапустите деплой"
+              exit 1
+            fi
+            docker compose up -d --no-build "$SERVICE"
+
+            health() {
+              cid="$(docker compose ps -q "$SERVICE")"
+              [ -n "$cid" ] || return 1
+              for i in $(seq 1 30); do
+                # Next standalone слушает адрес контейнера (HOSTNAME=0.0.0.0), спрашиваем по имени хоста
+                if docker exec "$cid" node -e "fetch('http://'+require('os').hostname()+':3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then
+                  echo "✓ $SERVICE отвечает /api/health (образ $TAG)"
+                  return 0
+                fi
+                sleep 3
+              done
+              return 1
+            }
+
+            if ! health; then
+              echo "::error::$SERVICE не прошёл проверку здоровья — откат на предыдущий образ"
+              docker compose logs --tail 80 "$SERVICE" || true
+              if docker image inspect "$IMAGE_NAME:previous" >/dev/null 2>&1; then
+                docker tag "$IMAGE_NAME:previous" "$IMAGE_NAME:latest"
+                docker compose up -d --no-build "$SERVICE"
+                health && echo "Откат выполнен, работает предыдущая версия."
+              fi
+              exit 1
+            fi
+
+            # Старые образы копятся быстро: чистим неиспользуемые старше 7 дней
+            docker image prune -f --filter "until=168h" >/dev/null 2>&1 || true
+
+  smoke:
+    needs: deploy
+    if: needs.deploy.result == 'success' && vars.SITE_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Проверка снаружи
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          check() {
+            for i in 1 2 3 4 5 6; do
+              code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$1" || true)"
+              [ "$code" = "200" ] && { echo "✓ $1 → 200"; return 0; }
+              echo "… $1 → $code, повтор через 10 с"; sleep 10
+            done
+            echo "::error::$1 не отвечает 200"; return 1
+          }
+          check "$SITE_URL/"
+          check "$SITE_URL/api/health"
