@@ -7,8 +7,7 @@
     "dev": "next dev -p 3024",
     "build": "next build",
     "start": "next start -p 3024",
-    "typecheck": "tsc --noEmit",
-    "seed:site": "tsx --env-file=.env.local scripts/seed-site.ts"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@fontsource-variable/golos-text": "^5.2.0",

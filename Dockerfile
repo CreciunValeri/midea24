@@ -1,4 +1,4 @@
-# Midea24.md — сайт платформы Tesy в отдельном репозитории midea24md.
+# Midea24.md — сайт платформы Tesy в отдельном репозитории github.com/CreciunValeri/midea24.
 # Собирается из корня репозитория; сабмодуль с общим кодом должен быть скачан:
 #   git submodule update --init
 #   docker build -t midea24-site .
