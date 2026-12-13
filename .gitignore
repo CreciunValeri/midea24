@@ -6,3 +6,6 @@ out
 .DS_Store
 *.tsbuildinfo
 next-env.d.ts
+
+# Папка, куда приложение Claude сохраняет присланные файлы — не часть проекта
+Claude outputs/
