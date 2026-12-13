@@ -239,6 +239,7 @@ docker compose -f ~/Projects/Tesy/deploy/local/docker-compose.dev.yml up -d
 - **13.12.2026** — план реализации. Решено вести отдельный репозиторий `midea24` с сабмодулем Tesy. Проверено: страница бренда на h-t.md — `/ru/kondicionery/midea/`, 6 кондиционеров + Wi-Fi модуль; robots.txt допускает обход без параметров. Создан этот документ.
 - **13.12.2026** — создан репозиторий `midea24` (локально, ветка main), сабмодуль Tesy на коммите `0457551`; каркас сайта на стеке te4ki.net (Next 16.4.6, next-intl 4.15.3, Tailwind 4), токены дизайн-системы в `src/app/globals.css`, ru/ro, `/api/health`, `robots.txt` закрыт, Dockerfile, `scripts/setup-platform.sh`, `scripts/seed-site.ts`. Сборка и маршруты проверены в чистой копии.
 - **13.12.2026** — репозиторий на GitHub: `CreciunValeri/midea24`; адрес сабмодуля сделан относительным; сид переведён в SQL и проверен на миграциях Tesy; написан конвейер CI/CD `.github/workflows/deploy.yml`; в разделе 13 — команды для Mac и сервера.
+- **13.12.2026** — первый запуск CI/CD упал: `TESY_PLATFORM_TOKEN` отклонён GitHub (HTTP 401), сервер не принял SSH-ключ. Конвейер исправлен: код сайта берётся встроенным токеном (репозиторий публичный), сабмодуль — отдельным шагом с понятной ошибкой про токен; определение архитектуры сервера по SSH убрано (настройка `capture_stdout` не поддерживается `appleboy/ssh-action@v1.2.0`) — вместо него переменная `SERVER_PLATFORM`, по умолчанию `linux/amd64`.
 
 ---
 
@@ -292,11 +293,18 @@ gh secret set VPS_HOST    -R CreciunValeri/midea24 --body "IP_СЕРВЕРА"
 gh secret set VPS_USER    -R CreciunValeri/midea24 --body "deploy"
 gh secret set VPS_SSH_KEY -R CreciunValeri/midea24 < ~/.ssh/midea24_deploy
 ```
-**Токен для сабмодуля** (CI скачивает общий код из приватного tesy-platform): https://github.com/settings/personal-access-tokens/new → Repository access: *Only select repositories* → `tesy-platform` и `midea24` → Permissions → *Contents: Read-only* → срок — год → Generate. Затем:
+**Токен для сабмодуля** (CI скачивает общий код из приватного tesy-platform; код самого сайта — встроенным токеном GitHub): https://github.com/settings/personal-access-tokens/new → Repository access: *Only select repositories* → `tesy-platform` → Permissions → *Contents: Read-only* → срок — год → Generate. Проверить токен до сохранения (на Mac; ответ должен быть `200`):
+```bash
+read -s TOKEN    # вставить токен, Enter — на экране не видно
+curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $TOKEN" https://api.github.com/repos/CreciunValeri/tesy-platform; unset TOKEN
+```
+Сохранить — на сайте: https://github.com/CreciunValeri/midea24/settings/secrets/actions → New repository secret (или карандаш у существующего) — или командой:
 ```bash
 gh secret set TESY_PLATFORM_TOKEN -R CreciunValeri/midea24     # вставить токен, Enter
 ```
-Через год токен истечёт — CI упадёт на шаге checkout: выпустить новый и повторить эту команду.
+Через год токен истечёт — CI упадёт на шаге «Общий код Tesy» с текстом «HTTP 401»: выпустить новый и обновить секрет.
+
+Сервер на ARM (`uname -m` показывает `aarch64`)? Добавить переменную `SERVER_PLATFORM` = `linux/arm64` (Settings → Secrets and variables → Actions → Variables). Для обычного `x86_64` ничего не нужно.
 
 ### Шаг 4. Сервер — один раз
 
