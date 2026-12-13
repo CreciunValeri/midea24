@@ -1,0 +1,3 @@
+[submodule "vendor/tesy-platform"]
+	path = vendor/tesy-platform
+	url = git@github.com:CreciunValeri/tesy-platform.git

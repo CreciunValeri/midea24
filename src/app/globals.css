@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+/*
+ * Токены дизайн-системы Midea24 «Climate Tech Blue» (светлая тема).
+ * Источник правды: https://claude.ai/artifact/VAPdPGBdUXNfXaRMCnmvfq — при изменении там меняем здесь.
+ * Правила применения — в README дизайн-системы: brand и accent никогда в одном элементе,
+ * статусы наличия — пара tint/text, элевация — рамкой border, не тенью.
+ */
+@theme {
+  --color-surface: #ffffff;
+  --color-surface-100: #f4f7fc;
+  --color-surface-raised: #ffffff;
+  --color-border: #dce3ee;
+  --color-ink: #121826;
+  --color-ink-muted: #475569;
+  --color-brand: #1456d6;
+  --color-brand-ink: #0b3c8c;
+  --color-brand-100: #e7eefc;
+  --color-on-brand: #ffffff;
+  --color-accent: #ff6b1f;
+  --color-on-accent: #1a0f06;
+  --color-success-100: #e3f7ec;
+  --color-success-700: #0f7a42;
+  --color-warning-100: #fdf0db;
+  --color-warning-700: #8a5a00;
+  --color-danger-100: #fce7e7;
+  --color-danger-700: #b42727;
+  --color-focus-ring: #1456d6;
+
+  /* Шрифты — свои файлы из @fontsource, без запросов к Google при сборке и у посетителя */
+  --font-display: 'Unbounded Variable', system-ui, sans-serif;
+  --font-sans: 'Golos Text Variable', system-ui, sans-serif;
+
+  /* Шкала текста дизайн-системы */
+  --text-display-lg: 40px;
+  --text-display-lg--line-height: 48px;
+  --text-display-md: 28px;
+  --text-display-md--line-height: 36px;
+  --text-price-lg: 24px;
+  --text-price-lg--line-height: 28px;
+  --text-body: 16px;
+  --text-body--line-height: 24px;
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 20px;
+  --text-label: 13px;
+  --text-label--line-height: 16px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+
+  /* Скругления дизайн-системы */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 24px;
+}
+
+/* Фокус с клавиатуры виден всегда — требование доступности */
+:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}

@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.env
+.env*.local
+fixtures
+vendor/tesy-platform/.git
+vendor/tesy-platform/node_modules
+vendor/tesy-platform/sites
+vendor/tesy-platform/packages/*/node_modules

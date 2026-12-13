@@ -1,0 +1,12 @@
+{
+  "meta": {
+    "title": "Midea24 — aparate de aer condiționat Midea în Moldova: vânzare, montare, deservire",
+    "description": "Aparate de aer condiționat Midea cu montare și deservire: alegere după suprafața încăperii, instalare, curățare și reparație."
+  },
+  "home": {
+    "h1": "Aparate de aer condiționat Midea: vânzare, montare, deservire",
+    "lead": "Alegem aparatul după suprafața încăperii, îl montăm și îl luăm în deservire în garanție.",
+    "models": "Modele în catalog: {count}",
+    "noDb": "Catalogul va apărea după conectarea site-ului la baza de date."
+  }
+}
